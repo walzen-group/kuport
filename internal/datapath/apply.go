@@ -11,6 +11,7 @@ import (
 	"net"
 
 	"github.com/google/nftables"
+	mdnetlink "github.com/mdlayher/netlink"
 	"github.com/vishvananda/netlink"
 )
 
@@ -63,10 +64,19 @@ type Handles struct {
 	NL  NetlinkConn
 }
 
+// nftReadBuffer is the SO_RCVBUF size requested on every nftables netlink
+// socket. google/nftables Flush() sends the whole table-rewrite batch before
+// reading back the kernel's acknowledgements, so the default 212 KiB buffer
+// overflows around 100 rules with ENOBUFS even when the kernel committed the
+// table. The kernel doubles this value and caps it at 2 * net.core.rmem_max.
+const nftReadBuffer = 4 * 1024 * 1024
+
 // NewHandles opens real connections to nftables and netlink. It is the one path
 // that needs NET_ADMIN; tests supply their own fakes instead.
 func NewHandles() (Handles, error) {
-	conn, err := nftables.New()
+	conn, err := nftables.New(nftables.WithSockOptions(func(c *mdnetlink.Conn) error {
+		return c.SetReadBuffer(nftReadBuffer)
+	}))
 	if err != nil {
 		return Handles{}, err
 	}
